@@ -235,7 +235,7 @@ class AutoprogramDirective(Directive):
                     cmd_parser.prog = cmd_parser.prog.replace(original_prog, prog, 1)
                 title = cmd_parser.prog.rstrip()
                 description = cmd_parser.description
-                usage = cmd_parser.format_usage()
+                usage = re.sub(r"\x1b\[[0-9:;]*m", "", cmd_parser.format_usage())
                 epilog = cmd_parser.epilog
                 is_subgroup = bool(commands)
                 is_program = True
@@ -580,6 +580,17 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
             """).strip()
         )
 
+    def test_make_rst_strips_usage_colors(self) -> None:
+        with mock.patch.object(
+            argparse.ArgumentParser,
+            "format_usage",
+            return_value=(
+                "\x1b[1;34musage: \x1b[0mcli.py [\x1b[38:2::0:128:0m-h\x1b[0m]"
+            ),
+        ):
+            rst = "\n".join(self.directive.make_rst())
+        self.assertIn("   usage: cli.py [-h]", rst)
+        self.assertNotIn("\x1b", rst)
 
 
 class UtilTestCase(unittest.TestCase):
