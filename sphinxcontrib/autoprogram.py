@@ -269,12 +269,12 @@ def render_rst(
     is_program: bool,
     is_subgroup: bool,
     description: Optional[str],
-    usage: str,
+    usage: Optional[str],
     usage_strip: bool,
     usage_codeblock: bool,
     epilog: Optional[str],
 ) -> Iterable[str]:
-    if usage_strip:
+    if usage_strip and usage:
         to_strip = title.rsplit(" ", 1)[0]
         len_to_strip = len(to_strip) - 4
         usage_lines = usage.splitlines()
@@ -300,7 +300,7 @@ def render_rst(
         yield line
     yield ""
 
-    if usage is None:
+    if not usage:
         pass
     elif usage_codeblock:
         yield ".. code-block:: console"
@@ -545,6 +545,21 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
 
     def tearDown(self) -> None:
         sys.path[:] = self.untouched_sys_path
+
+    def test_strip_usage_with_groups(self) -> None:
+        self.directive.arguments = ["cli_with_groups:parser"]
+        self.directive.options.update(prog="cli process", groups=None, strip_usage=None)
+        rst = "\n".join(self.directive.make_rst())
+        self.assertIn("usage: ... process", rst)
+        self.assertIn("Calculator Options", rst)
+        self.assertIn("--identity", rst)
+
+    def test_strip_usage_when_suppressed(self) -> None:
+        self.directive.arguments = ["argparse:ArgumentParser(usage=SUPPRESS)"]
+        self.directive.options["strip_usage"] = None
+        rst = "\n".join(self.directive.make_rst())
+        self.assertNotIn(".. code-block:: console", rst)
+        self.assertIn(".. option:: -h, --help", rst)
 
     def test_make_rst(self) -> None:
         self.assertEqual(
