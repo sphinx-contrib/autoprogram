@@ -176,6 +176,7 @@ class AutoprogramDirective(Directive):
     required_arguments = 1
     option_spec = {
         "prog": unchanged,
+        "notitle": unchanged,
         "maxdepth": unchanged,
         "start_command": unchanged,
         "strip_usage": unchanged,
@@ -250,6 +251,7 @@ class AutoprogramDirective(Directive):
                 usage_strip=strip_usage,
                 usage_codeblock=usage_codeblock,
                 epilog=epilog,
+                show_title=is_subgroup or "notitle" not in self.options,
             ):
                 yield line
 
@@ -273,6 +275,7 @@ def render_rst(
     usage_strip: bool,
     usage_codeblock: bool,
     epilog: Optional[str],
+    show_title: bool = True,
 ) -> Iterable[str]:
     if usage_strip:
         to_strip = title.rsplit(" ", 1)[0]
@@ -292,9 +295,10 @@ def render_rst(
         yield ".. program:: " + title
         yield ""
 
-    yield title
-    yield ("!" if is_subgroup else "?") * len(title)
-    yield ""
+    if show_title:
+        yield title
+        yield ("!" if is_subgroup else "?") * len(title)
+        yield ""
 
     for line in inspect.cleandoc(description or "").splitlines():
         yield line
@@ -542,6 +546,27 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
             None,
             mock.Mock(),
         )
+
+    def test_notitle(self) -> None:
+        self.directive.options["notitle"] = ""
+        lines = list(self.directive.make_rst())
+        self.assertNotIn("cli.py", lines)
+        self.assertNotIn("??????", lines)
+        self.assertIn(".. program:: cli.py", lines)
+        self.assertIn("Process some integers.", lines)
+        self.assertTrue(any(line.startswith("   usage: cli.py ") for line in lines))
+        self.assertIn(".. option:: --sum", lines)
+
+    def test_notitle_keeps_subheadings(self) -> None:
+        parser = argparse.ArgumentParser(prog="cli.py")
+        parser.add_argument_group("Output").add_argument("--verbose")
+        parser.add_subparsers().add_parser("run")
+        self.directive.options.update(notitle="", groups="")
+        with mock.patch(__name__ + ".import_object", return_value=parser):
+            lines = list(self.directive.make_rst())
+        self.assertNotIn("cli.py", lines)
+        self.assertIn("Output", lines)
+        self.assertIn("cli.py run", lines)
 
     def tearDown(self) -> None:
         sys.path[:] = self.untouched_sys_path
