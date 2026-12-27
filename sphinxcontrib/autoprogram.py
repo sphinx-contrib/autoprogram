@@ -20,6 +20,7 @@ import re
 import sys
 import tempfile
 from functools import reduce
+from textwrap import dedent
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 import unittest
 from unittest import mock
@@ -315,7 +316,9 @@ def render_rst(
     for option_strings, help_ in options:
         yield ".. option:: {0}".format(", ".join(option_strings))
         yield ""
-        yield "   " + help_.replace("\n", "   \n")
+        # Remove the shared source margin, keeping indentation within the help.
+        for line in dedent(help_).strip("\n").splitlines():
+            yield "   " + line if line else ""
         yield ""
 
     for line in (epilog or "").splitlines():
@@ -512,6 +515,50 @@ class ScannerTestCase(unittest.TestCase):
         _program, options, _cmd_parser = list(scan_programs(parser))[0]
         log_option = options[1]
         self.assertEqual((["--awesomeness {meh,awesome}"], ""), log_option)
+
+    def test_multiline_help(self) -> None:
+        parser = argparse.ArgumentParser(add_help=False)
+        parser.add_argument(
+            "terms",
+            help="""
+                Search through the collection
+                for these terms.
+            """,
+        )
+        parser.add_argument(
+            "--example", action="store_true", help="Example::\n\n    one\n      two"
+        )
+        _program, options, _cmd_parser = list(scan_programs(parser))[0]
+        lines = list(
+            render_rst(
+                "cli",
+                options,
+                is_program=True,
+                is_subgroup=False,
+                description=None,
+                usage="usage: cli",
+                usage_strip=False,
+                usage_codeblock=True,
+                epilog=None,
+            )
+        )
+        self.assertEqual(
+            lines[lines.index(".. option:: terms") :],
+            [
+                ".. option:: terms",
+                "",
+                "   Search through the collection",
+                "   for these terms.",
+                "",
+                ".. option:: --example",
+                "",
+                "   Example::",
+                "",
+                "       one",
+                "         two",
+                "",
+            ],
+        )
 
     def test_parse_epilog(self) -> None:
         parser = argparse.ArgumentParser(
