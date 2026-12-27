@@ -30,6 +30,17 @@ In order to use it, add :mod:`sphinxcontrib.autoprogram` into
 
     extensions = ['sphinxcontrib.autoprogram']
 
+If a CLI imports an optional dependency that is unavailable when building
+the documentation, list its top-level module name in :file:`conf.py`::
+
+    autoprogram_mock_imports = ['osgeo']
+
+This lets a CLI containing ``from osgeo import gdal_array`` load without
+installing GDAL.  The parser must still be constructible without the real
+dependency.  The mocks apply only while importing the CLI and evaluating
+the parser expression.  The default is an empty list.  This option requires
+Sphinx 1.7 or later and is independent of ``autodoc_mock_imports``.
+
 .. seealso::
 
    Module :mod:`argparse`

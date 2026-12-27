@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import tempfile
+from contextlib import nullcontext
 from functools import reduce
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 import unittest
@@ -185,7 +186,8 @@ class AutoprogramDirective(Directive):
 
     def make_rst(self):
         (import_name,) = self.arguments
-        parser = import_object(import_name or "__undefined__")
+        with self._mock_imports():
+            parser = import_object(import_name or "__undefined__")
         prog = self.options.get("prog")
         if prog:
             original_prog = parser.prog
@@ -252,6 +254,23 @@ class AutoprogramDirective(Directive):
                 epilog=epilog,
             ):
                 yield line
+
+    def _mock_imports(self):
+        env = getattr(self.state.document.settings, "env", None) if self.state else None
+        if env is None or not env.config.autoprogram_mock_imports:
+            return nullcontext()
+
+        try:
+            from sphinx.ext.autodoc.mock import mock as mock_imports
+        except ImportError:
+            # Sphinx 1.7 and 1.8 expose the context manager through autodoc.
+            from sphinx.ext import autodoc
+
+            if not hasattr(autodoc, "mock"):
+                raise self.error("autoprogram_mock_imports requires Sphinx 1.7 or later")
+            mock_imports = autodoc.mock
+
+        return mock_imports(env.config.autoprogram_mock_imports)
 
     def run(self):
         node = nodes.section()
@@ -336,6 +355,7 @@ def patch_option_role_to_allow_argument_form() -> None:
 
 
 def setup(app) -> Dict[str, bool]:
+    app.add_config_value("autoprogram_mock_imports", [], "env")
     app.add_directive("autoprogram", AutoprogramDirective)
     patch_option_role_to_allow_argument_form()
     return {
@@ -527,6 +547,41 @@ class ScannerTestCase(unittest.TestCase):
 
 
 class AutoprogramDirectiveTestCase(unittest.TestCase):
+    def test_mock_imports(self) -> None:
+        dependency = "_autoprogram_test_dependency"
+        self.directive.state = mock.Mock()
+        config = self.directive.state.document.settings.env.config
+        config.autoprogram_mock_imports = []
+
+        def load_parser(import_name):
+            __import__(dependency + ".tools")
+            return argparse.ArgumentParser(prog="example")
+
+        with mock.patch(__name__ + ".import_object", side_effect=load_parser):
+            with self.assertRaises(ImportError):
+                list(self.directive.make_rst())
+
+            config.autoprogram_mock_imports = [dependency]
+            lines = self.directive.make_rst()
+            next(lines)
+            self.assertNotIn(dependency, sys.modules)
+            self.assertNotIn(dependency + ".tools", sys.modules)
+
+    def test_mock_imports_cleanup_on_error(self) -> None:
+        dependency = "_autoprogram_test_dependency"
+        self.directive.state = mock.Mock()
+        config = self.directive.state.document.settings.env.config
+        config.autoprogram_mock_imports = [dependency]
+
+        def load_parser(import_name):
+            __import__(dependency)
+            raise RuntimeError("parser failed")
+
+        with mock.patch(__name__ + ".import_object", side_effect=load_parser):
+            with self.assertRaisesRegex(RuntimeError, "parser failed"):
+                list(self.directive.make_rst())
+        self.assertNotIn(dependency, sys.modules)
+
     def setUp(self) -> None:
         self.untouched_sys_path = sys.path[:]
         sample_prog_path = os.path.join(os.path.dirname(__file__), "..", "doc")
