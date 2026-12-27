@@ -25,7 +25,7 @@ import unittest
 from unittest import mock
 
 from docutils import nodes
-from docutils.parsers.rst import Directive
+from docutils.parsers.rst import Directive, DirectiveError
 from docutils.parsers.rst.directives import unchanged
 from docutils.statemachine import StringList, ViewList
 from sphinx.domains import std
@@ -187,6 +187,12 @@ class AutoprogramDirective(Directive):
         (import_name,) = self.arguments
         parser = import_object(import_name or "__undefined__")
         prog = self.options.get("prog")
+        if isinstance(parser, argparse.Namespace):
+            context = f"Cannot document {prog!r}: " if prog else ""
+            raise self.error(
+                f"{context}{import_name} returned an argparse.Namespace. "
+                "Return the ArgumentParser itself instead of calling parse_args()."
+            )
         if prog:
             original_prog = parser.prog
             parser.prog = prog
@@ -580,6 +586,19 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
             """).strip()
         )
 
+    def test_factory_returning_parsed_args(self) -> None:
+        expression = "argparse:ArgumentParser().parse_args([])"
+        self.directive.arguments = [expression]
+        for options in ({}, {"prog": "cli.py"}):
+            with self.subTest(options=options):
+                self.directive.options = options
+                with self.assertRaises(DirectiveError) as error:
+                    list(self.directive.make_rst())
+                message = error.exception.msg
+                self.assertIn(expression, message)
+                self.assertIn("Return the ArgumentParser", message)
+                self.assertIn("parse_args()", message)
+                self.assertEqual("cli.py" in message, "prog" in options)
 
 
 class UtilTestCase(unittest.TestCase):
