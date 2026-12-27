@@ -266,8 +266,19 @@ class AutoprogramDirective(Directive):
                 is_program = False
             else:
                 cmd_parser = group_or_parser
-                if prog and cmd_parser.prog.startswith(original_prog):
+                if prog or self.options.get("exclude_options"):
                     cmd_parser = copy.copy(cmd_parser)
+                if self.options.get("exclude_options"):
+                    # Older argparse versions can fail to wrap usage when a
+                    # mutually exclusive group has no visible members.
+                    cmd_parser._mutually_exclusive_groups = [
+                        group for group in cmd_parser._mutually_exclusive_groups
+                        if any(
+                            action.help is not argparse.SUPPRESS
+                            for action in group._group_actions
+                        )
+                    ]
+                if prog and cmd_parser.prog.startswith(original_prog):
                     cmd_parser.prog = cmd_parser.prog.replace(original_prog, prog, 1)
                 title = cmd_parser.prog.rstrip()
                 description = cmd_parser.description
@@ -638,6 +649,27 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
             self.assertIn(".. option:: --debug-log <debug_log>", rst)
             del self.directive.options["exclude_options"]
             self.assertIn(".. option:: -d, --debug", self.directive.make_rst())
+
+    def test_exclude_entire_mutex_group_in_wrapped_usage(self) -> None:
+        parser = argparse.ArgumentParser(
+            prog="tool",
+            formatter_class=lambda prog: argparse.HelpFormatter(prog, width=48),
+        )
+        group = parser.add_mutually_exclusive_group()
+        group.add_argument("--quiet", action="store_true")
+        group.add_argument("--verbose", action="store_true")
+        parser.add_argument("--configuration-file")
+        parser.add_argument("--destination-directory")
+        before = parser.format_help()
+        self.directive.options.pop("prog")
+        self.directive.options["exclude_options"] = "--quiet --verbose"
+        with mock.patch(__name__ + ".import_object", return_value=parser):
+            rst = "\n".join(self.directive.make_rst())
+        self.assertIn("--configuration-file", rst)
+        self.assertIn("--destination-directory", rst)
+        self.assertNotIn("--quiet", rst)
+        self.assertNotIn("--verbose", rst)
+        self.assertEqual(before, parser.format_help())
 
     def test_exclude_options_restores_help_on_error(self) -> None:
         parser = argparse.ArgumentParser(prog="tool")
