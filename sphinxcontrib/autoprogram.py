@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import builtins
 import collections
+import copy
 import inspect
 import os
 import re
@@ -175,6 +176,7 @@ class AutoprogramDirective(Directive):
     has_content = False
     required_arguments = 1
     option_spec = {
+        "exclude_options": unchanged,
         "prog": unchanged,
         "maxdepth": unchanged,
         "start_command": unchanged,
@@ -189,12 +191,9 @@ class AutoprogramDirective(Directive):
         prog = self.options.get("prog")
         if prog:
             original_prog = parser.prog
-            parser.prog = prog
+        else:
+            original_prog = None
         start_command = self.options.get("start_command", "").split(" ")
-        strip_usage = "strip_usage" in self.options
-        usage_codeblock = "no_usage_codeblock" not in self.options
-        maxdepth = int(self.options.get("maxdepth", 0))
-        groups = "groups" in self.options
 
         if start_command[0] == "":
             start_command.pop(0)
@@ -216,8 +215,44 @@ class AutoprogramDirective(Directive):
                 return subp
 
             parser = get_start_cmd_parser(parser)
-            if prog and parser.prog.startswith(original_prog):
-                parser.prog = parser.prog.replace(original_prog, prog, 1)
+
+        excluded = set(self.options.get("exclude_options", "").split())
+        if not excluded:
+            yield from self._render_programs(parser, original_prog)
+            return
+
+        # argparse and scan_options both respect SUPPRESS. Restore shared
+        # actions before yielding even the first line to the caller.
+        saved = []
+        pending = [parser]
+        seen = set()
+        try:
+            while pending:
+                current = pending.pop()
+                if id(current) in seen:
+                    continue
+                seen.add(id(current))
+                for action in current._actions:
+                    if isinstance(action, argparse._SubParsersAction):
+                        pending.extend(
+                            sub for sub in action.choices.values()
+                            if isinstance(sub, argparse.ArgumentParser)
+                        )
+                    elif excluded.intersection(action.option_strings):
+                        saved.append((action, action.help))
+                        action.help = argparse.SUPPRESS
+            lines = list(self._render_programs(parser, original_prog))
+        finally:
+            for action, help_text in reversed(saved):
+                action.help = help_text
+        yield from lines
+
+    def _render_programs(self, parser, original_prog):
+        prog = self.options.get("prog")
+        strip_usage = "strip_usage" in self.options
+        usage_codeblock = "no_usage_codeblock" not in self.options
+        maxdepth = int(self.options.get("maxdepth", 0))
+        groups = "groups" in self.options
 
         for commands, options, group_or_parser in scan_programs(
             parser, maxdepth=maxdepth, groups=groups
@@ -232,6 +267,7 @@ class AutoprogramDirective(Directive):
             else:
                 cmd_parser = group_or_parser
                 if prog and cmd_parser.prog.startswith(original_prog):
+                    cmd_parser = copy.copy(cmd_parser)
                     cmd_parser.prog = cmd_parser.prog.replace(original_prog, prog, 1)
                 title = cmd_parser.prog.rstrip()
                 description = cmd_parser.description
@@ -580,6 +616,39 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
             """).strip()
         )
 
+
+    def test_exclude_options(self) -> None:
+        parser = argparse.ArgumentParser(prog="tool")
+        group = parser.add_argument_group("Debug switches")
+        group.add_argument("-d", "--debug", action="store_true")
+        sub = parser.add_subparsers().add_parser("run", aliases=["r"])
+        sub.add_argument("--debug-log")
+        before = parser.format_help(), sub.format_help()
+        self.directive.options.update(groups="", exclude_options="--help -d")
+        with mock.patch(__name__ + ".import_object", return_value=parser):
+            lines = self.directive.make_rst()
+            next(lines)
+            self.assertEqual(before, (parser.format_help(), sub.format_help()))
+            rst = "\n".join(lines)
+            self.assertIn(".. program:: cli.py run", rst)
+            self.assertNotIn("[-h]", rst)
+            self.assertNotIn("--help", rst)
+            self.assertNotIn("[-d]", rst)
+            self.assertNotIn("Debug switches", rst)
+            self.assertIn(".. option:: --debug-log <debug_log>", rst)
+            del self.directive.options["exclude_options"]
+            self.assertIn(".. option:: -d, --debug", self.directive.make_rst())
+
+    def test_exclude_options_restores_help_on_error(self) -> None:
+        parser = argparse.ArgumentParser(prog="tool")
+        self.directive.options.update(start_command="run", exclude_options="--help")
+        sub = parser.add_subparsers().add_parser("run")
+        before = parser.format_help(), sub.format_help()
+        with mock.patch(__name__ + ".import_object", return_value=parser):
+            with mock.patch.object(sub, "format_usage", side_effect=ValueError):
+                with self.assertRaises(ValueError):
+                    list(self.directive.make_rst())
+        self.assertEqual(before, (parser.format_help(), sub.format_help()))
 
 
 class UtilTestCase(unittest.TestCase):
