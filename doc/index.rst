@@ -127,6 +127,18 @@ The above reStructuredText Text will render:
 Additional Options for :rst:dir:`.. autoprogram::`
 --------------------------------------------------
 
+``:exclude_options: --help -d``
+    Omit options from the generated usage and option descriptions without
+    changing command-line help. Separate names with spaces. Naming one alias
+    hides the entire option, including in subcommands. For example, the
+    following hides both ``-h`` and ``--help`` as well as ``--identity`` and
+    its short form ``-i``::
+
+        .. autoprogram:: cli:parser
+           :exclude_options: --help --identity
+
+    Explicit usage strings supplied by the program are left unchanged.
+
 ``:groups:``
     Render argument groups as subsections.
 
