@@ -1,6 +1,12 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+- Remove extra indentation in multiline argument help while preserving
+  relative indentation in literal blocks. [:issue:`44`]
+
 Version 0.1.9
 -------------
 
