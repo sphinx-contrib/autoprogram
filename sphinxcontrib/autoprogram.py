@@ -186,12 +186,13 @@ class AutoprogramDirective(Directive):
     def make_rst(self):
         (import_name,) = self.arguments
         parser = import_object(import_name or "__undefined__")
+        prog = self.options.get("prog")
         if isinstance(parser, argparse.Namespace):
+            context = f"Cannot document {prog!r}: " if prog else ""
             raise self.error(
-                f"{import_name} returned an argparse.Namespace. "
+                f"{context}{import_name} returned an argparse.Namespace. "
                 "Return the ArgumentParser itself instead of calling parse_args()."
             )
-        prog = self.options.get("prog")
         if prog:
             original_prog = parser.prog
             parser.prog = prog
@@ -586,12 +587,18 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
         )
 
     def test_factory_returning_parsed_args(self) -> None:
-        parsed_args = argparse.ArgumentParser().parse_args([])
-        with mock.patch(__name__ + ".import_object", return_value=parsed_args):
-            with self.assertRaises(DirectiveError) as error:
-                list(self.directive.make_rst())
-        self.assertIn("ArgumentParser", error.exception.msg)
-        self.assertIn("parse_args()", error.exception.msg)
+        expression = "argparse:ArgumentParser().parse_args([])"
+        self.directive.arguments = [expression]
+        for options in ({}, {"prog": "cli.py"}):
+            with self.subTest(options=options):
+                self.directive.options = options
+                with self.assertRaises(DirectiveError) as error:
+                    list(self.directive.make_rst())
+                message = error.exception.msg
+                self.assertIn(expression, message)
+                self.assertIn("Return the ArgumentParser", message)
+                self.assertIn("parse_args()", message)
+                self.assertEqual("cli.py" in message, "prog" in options)
 
 
 class UtilTestCase(unittest.TestCase):
