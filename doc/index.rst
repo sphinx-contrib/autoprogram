@@ -155,6 +155,20 @@ Additional Options for :rst:dir:`.. autoprogram::`
 
     .. versionadded:: 0.1.3
 
+``:notitle:``
+    Omit the program heading when embedding help under an existing heading.
+    The usage and option references still use the program name. Subcommands
+    and argument groups keep their headings.
+
+    .. code-block:: rst
+
+       SYNOPSIS
+       ========
+
+       .. autoprogram:: cli:parser
+          :prog: cli.py
+          :notitle:
+
 
 Author and license
 ------------------
