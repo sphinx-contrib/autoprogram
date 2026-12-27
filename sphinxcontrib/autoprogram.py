@@ -63,6 +63,7 @@ def scan_programs(
     maxdepth: int = 0,
     depth: int = 0,
     groups: bool = False,
+    sort_subcommands: bool = True,
 ):
     if maxdepth and depth >= maxdepth:
         return
@@ -85,7 +86,7 @@ def scan_programs(
         if subp_action:
             choices = subp_action.choices.items()
 
-        if not (
+        if sort_subcommands and not (
             hasattr(collections, "OrderedDict")
             and isinstance(choices, collections.OrderedDict)
         ):
@@ -93,7 +94,10 @@ def scan_programs(
 
         for cmd, sub in choices:
             if isinstance(sub, argparse.ArgumentParser):
-                for program in scan_programs(sub, command + [cmd], maxdepth, depth + 1):
+                for program in scan_programs(
+                    sub, command + [cmd], maxdepth, depth + 1,
+                    sort_subcommands=sort_subcommands,
+                ):
                     yield program
 
 
@@ -181,6 +185,7 @@ class AutoprogramDirective(Directive):
         "strip_usage": unchanged,
         "no_usage_codeblock": unchanged,
         "groups": unchanged,
+        "no_sorting": unchanged,
     }
 
     def make_rst(self):
@@ -220,7 +225,8 @@ class AutoprogramDirective(Directive):
                 parser.prog = parser.prog.replace(original_prog, prog, 1)
 
         for commands, options, group_or_parser in scan_programs(
-            parser, maxdepth=maxdepth, groups=groups
+            parser, maxdepth=maxdepth, groups=groups,
+            sort_subcommands="no_sorting" not in self.options,
         ):
             if isinstance(group_or_parser, argparse._ArgumentGroup):
                 title = group_or_parser.title
@@ -545,6 +551,37 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
 
     def tearDown(self) -> None:
         sys.path[:] = self.untouched_sys_path
+
+    def test_subcommand_order(self) -> None:
+        parser = argparse.ArgumentParser(prog="cli.py")
+        commands = parser.add_subparsers()
+        nested = commands.add_parser("z").add_subparsers()
+        nested.add_parser("second")
+        nested.add_parser("first")
+        commands.add_parser("a")
+
+        def programs():
+            return [
+                line for line in self.directive.make_rst()
+                if line.startswith(".. program::")
+            ]
+
+        with mock.patch(__name__ + ".import_object", return_value=parser):
+            self.assertEqual(programs(), [
+                ".. program:: cli.py",
+                ".. program:: cli.py a",
+                ".. program:: cli.py z",
+                ".. program:: cli.py z first",
+                ".. program:: cli.py z second",
+            ])
+            self.directive.options["no_sorting"] = None
+            self.assertEqual(programs(), [
+                ".. program:: cli.py",
+                ".. program:: cli.py z",
+                ".. program:: cli.py z second",
+                ".. program:: cli.py z first",
+                ".. program:: cli.py a",
+            ])
 
     def test_make_rst(self) -> None:
         self.assertEqual(
