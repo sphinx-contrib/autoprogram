@@ -137,6 +137,10 @@ Additional Options for :rst:dir:`.. autoprogram::`
 
     .. versionadded:: 0.1.3
 
+``:no_sorting:``
+    Show subcommands in the order they were added to the parser, including
+    nested subcommands. By default, subcommands are sorted alphabetically.
+
 ``:no_usage_codeblock:``
     Don't put the usage text in a :rst:dir:`.. codeblock:: console` directive.
 
