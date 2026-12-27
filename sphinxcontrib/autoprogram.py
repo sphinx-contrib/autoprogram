@@ -584,12 +584,12 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
 
 class UtilTestCase(unittest.TestCase):
     def test_import_object(self) -> None:
-        cls = import_object("sphinxcontrib.autoprogram:UtilTestCase")
-        self.assertTrue(cls is UtilTestCase)
-        instance = import_object(
-            'sphinxcontrib.autoprogram:UtilTestCase("test_import_object")'
-        )
-        self.assertIsInstance(instance, UtilTestCase)
+        # pytest can load this file under a different name. Use a stable
+        # dotted import to test both a class and a constructor expression.
+        cls = import_object("unittest.suite:TestSuite")
+        self.assertIs(cls, unittest.TestSuite)
+        instance = import_object("unittest.suite:TestSuite([])")
+        self.assertIsInstance(instance, unittest.TestSuite)
 
     def test_import_object_filename(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdirname:
@@ -612,3 +612,4 @@ class UtilTestCase(unittest.TestCase):
 suite = unittest.TestSuite()
 for test_case in ScannerTestCase, AutoprogramDirectiveTestCase, UtilTestCase:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(test_case))
+del test_case  # Avoid collecting the last TestCase twice under pytest.
