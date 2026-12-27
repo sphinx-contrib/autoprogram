@@ -115,6 +115,11 @@ The above reStructuredText Text will render:
 
       .. autoprogram:: abcd.efgh:get_parser()
 
+   Return the parser itself from ``get_parser()``. Call ``parser.parse_args()``
+   in your program's entry point. Calling it in the factory would parse
+   Sphinx's command-line arguments and return an :class:`argparse.Namespace`
+   without the information needed to document the options.
+
    It also optionally takes an option named ``prog``.  If it's not present
    ``prog`` option uses :class:`~argparse.ArgumentParser` object's
    prog_ value.

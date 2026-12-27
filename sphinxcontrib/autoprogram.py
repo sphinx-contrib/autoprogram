@@ -25,7 +25,7 @@ import unittest
 from unittest import mock
 
 from docutils import nodes
-from docutils.parsers.rst import Directive
+from docutils.parsers.rst import Directive, DirectiveError
 from docutils.parsers.rst.directives import unchanged
 from docutils.statemachine import StringList, ViewList
 from sphinx.domains import std
@@ -186,6 +186,11 @@ class AutoprogramDirective(Directive):
     def make_rst(self):
         (import_name,) = self.arguments
         parser = import_object(import_name or "__undefined__")
+        if isinstance(parser, argparse.Namespace):
+            raise self.error(
+                f"{import_name} returned an argparse.Namespace. "
+                "Return the ArgumentParser itself instead of calling parse_args()."
+            )
         prog = self.options.get("prog")
         if prog:
             original_prog = parser.prog
@@ -580,6 +585,13 @@ class AutoprogramDirectiveTestCase(unittest.TestCase):
             """).strip()
         )
 
+    def test_factory_returning_parsed_args(self) -> None:
+        parsed_args = argparse.ArgumentParser().parse_args([])
+        with mock.patch(__name__ + ".import_object", return_value=parsed_args):
+            with self.assertRaises(DirectiveError) as error:
+                list(self.directive.make_rst())
+        self.assertIn("ArgumentParser", error.exception.msg)
+        self.assertIn("parse_args()", error.exception.msg)
 
 
 class UtilTestCase(unittest.TestCase):
